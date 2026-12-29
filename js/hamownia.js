@@ -5,10 +5,14 @@ import { st, on, tell, keep, pl, clamp, copy, openProject, pending, version } fr
 import { measure, summary, KMH } from './pomiar.js';
 import { $ } from './okna.js';
 import { flashDialog } from './edytor.js';
+import { carView } from './auto3d.js';
 
 const COL = ['#d01818', '#1432d2', '#0a8a22', '#111111'], WHY = { smoke: 'dym, lambda poniżej 1,16', egt: 'spaliny powyżej 830 °C', pmax: 'za wysokie ciśnienie w cylindrze', turbo: 'przeciążona turbina', eoi: 'wtrysk kończy się za późno', clutch: 'sprzęgło ślizga' };
 const BY = { wish: ['Życzenie kierowcy', '#7d8a94'], tl: ['Limiter momentu', '#c79a00'], smoke: ['Limiter dymu', '#d2601a'], dur: ['Czas wtrysku', '#a83a8e'] };
-let runs = [], hide = new Set(), tab = 'res', live = null, busy = false, stop = false, hover = null, geo = null;
+let runs = [], hide = new Set(), tab = 'res', live = null, busy = false, stop = false, hover = null, geo = null, auto = null;
+export const lastTest = () => runs.at(-1);
+/** Co widać na aucie: prędkość kół, drgania, przysiad i dym przy zbyt bogatej dawce. */
+const drive = p => auto?.set(p ? { kmh: p.kmh, rpm: p.rpm, load: clamp((p.boost - 1000) / 1500, 0, 1), smoke: clamp((1.24 - p.lambda) / .2, 0, 1) } : { kmh: 0, rpm: 0, load: 0, smoke: 0 });
 const say = (t, bad) => { $('#dmsg').textContent = t; $('#dmsg').classList.toggle('bad', !!bad); };
 const calc = t => { const p = measure(st.e, pull(st.e, t.maps, t.hw)); return { ...t, p, s: summary(p) }; };
 
@@ -57,28 +61,30 @@ const persist = () => { st.s.tests = runs.map(({ maps, hw, name, time }) => ({ m
 // ---------- przebieg ----------
 export async function start() {
   if (busy) return; busy = true; stop = false; hover = null; const test = calc({ maps: copy(st.s.ecu), hw: { ...st.s.hw }, name: version(), time: Date.now() }), P = test.p, calm = matchMedia('(prefers-reduced-motion:reduce)').matches; state();
-  if (runs.length === 4) { runs.shift(); hide = new Set([...hide].filter(i => i).map(i => i - 1)); } live = { p: [], coast: [], full: P }; axes(); table(); const wait = ms => new Promise(r => setTimeout(r, ms)), ease = (a, b, u) => a + (b - a) * u;
+  if (runs.length === 4) { runs.shift(); hide = new Set([...hide].filter(i => i).map(i => i - 1)); } live = { p: [], coast: [], full: P }; axes(); table(); const run = p => { dials(p); drive(p); }, wait = ms => new Promise(r => setTimeout(r, ms)), ease = (a, b, u) => a + (b - a) * u;
   const mix = (a, b, u) => { const o = {}; for (const k of ['rpm', 'kmh', 'wheel', 'loss', 'nm', 'egt', 'boost', 'lambda']) o[k] = ease(a[k], b[k], u); return o; };
   if (!calm) {
-    let t0 = performance.now(); say('Rozpędzanie do czwartego biegu…'); for (let u = 0; u < 1 && !stop;) { u = Math.min(1, (performance.now() - t0) / 1600); const g = Math.min(3, Math.floor(u * 4)), f = u * 4 - g, k = u * 1200 * KMH; dials({ rpm: Math.round(g < 3 ? 1300 + f * 1300 : ease(900, 1200, f)), kmh: k, wheel: 6 * u, nm: 40, egt: 120 + 90 * u, boost: 1040, lambda: 3 }); await wait(33); }
-    say('Pełny gaz, pomiar mocy na kołach…'); t0 = performance.now(); let i = 0; const T = P.at(-1).t; while (!stop) { const t = (performance.now() - t0) / 1000; while (i < P.length - 1 && P[i + 1].t <= t) i++; live.p = P.slice(0, i + 1); if (i < P.length - 1) { const m = mix(P[i], P[i + 1], (t - P[i].t) / (P[i + 1].t - P[i].t)); live.p.push(m); dials({ ...m, rpm: Math.round(m.rpm) }); } curves(); if (t >= T) break; await wait(33); }
-    if (!stop) say('Sprzęgło wciśnięte, wybieg: pomiar strat…'); t0 = performance.now(); while (!stop) { const u = Math.min(1, (performance.now() - t0) / 2400), n = Math.round(u * (P.length - 1)), q = P[P.length - 1 - n]; live.coast = P.slice(P.length - 1 - n); dials({ rpm: Math.max(850, Math.round(4500 - u * 9000)), kmh: q.kmh, wheel: -q.loss, nm: 0, egt: q.egt * (1 - .5 * u), boost: 1000, lambda: 3 }); curves(); if (u >= 1) break; await wait(33); }
+    let t0 = performance.now(); say('Rozpędzanie do czwartego biegu…'); for (let u = 0; u < 1 && !stop;) { u = Math.min(1, (performance.now() - t0) / 1600); const g = Math.min(3, Math.floor(u * 4)), f = u * 4 - g, k = u * 1200 * KMH; run({ rpm: Math.round(g < 3 ? 1300 + f * 1300 : ease(900, 1200, f)), kmh: k, wheel: 6 * u, nm: 40, egt: 120 + 90 * u, boost: 1040, lambda: 3 }); await wait(33); }
+    say('Pełny gaz, pomiar mocy na kołach…'); t0 = performance.now(); let i = 0; const T = P.at(-1).t; while (!stop) { const t = (performance.now() - t0) / 1000; while (i < P.length - 1 && P[i + 1].t <= t) i++; live.p = P.slice(0, i + 1); if (i < P.length - 1) { const m = mix(P[i], P[i + 1], (t - P[i].t) / (P[i + 1].t - P[i].t)); live.p.push(m); run({ ...m, rpm: Math.round(m.rpm) }); } curves(); if (t >= T) break; await wait(33); }
+    if (!stop) say('Sprzęgło wciśnięte, wybieg: pomiar strat…'); t0 = performance.now(); while (!stop) { const u = Math.min(1, (performance.now() - t0) / 2400), n = Math.round(u * (P.length - 1)), q = P[P.length - 1 - n]; live.coast = P.slice(P.length - 1 - n); run({ rpm: Math.max(850, Math.round(4500 - u * 9000)), kmh: q.kmh, wheel: -q.loss, nm: 0, egt: q.egt * (1 - .5 * u), boost: 1000, lambda: 3 }); curves(); if (u >= 1) break; await wait(33); }
   }
-  live = null; busy = false; if (stop) { say('Pomiar przerwany, wynik nie został zapisany.'); axes(); table(); state(); return; }
+  live = null; busy = false; drive(null); if (stop) { say('Pomiar przerwany, wynik nie został zapisany.'); axes(); table(); state(); return; }
   runs.push(test); const w = [...new Set(P.flatMap(p => p.warn))], range = k => { const a = P.filter(p => p.warn.includes(k)).map(p => p.rpm); return a.length > 1 ? `${a[0]}–${a.at(-1)}` : a[0]; }, fresh = TASKS.map((t, i) => !st.s.done.includes(i) && t.ok(P, st.e, test.hw) ? i : -1).filter(i => i >= 0);
   st.s.done.push(...fresh); persist(); axes(); table(); state(); dials(null); tell('test');
   say(`${pl(test.s.hp.hp)} KM i ${pl(test.s.nm.nm)} Nm. ` + (w.length ? `Uwaga: ${w.map(k => `${WHY[k]} (${range(k)} obr./min)`).join(', ')}.` : 'Bez ostrzeżeń.') + (P.some(p => p.svbl) ? ' SVBL ucina doładowanie.' : '') + (fresh.length ? ` Zaliczone zadania: ${fresh.map(i => TASKS[i].name).join(', ')}.` : ''), w.length);
 }
-export const dynoShown = () => { axes(); state(); };
+export const dynoShown = () => { axes(); state(); auto?.set({}); };
 export function initDyno() {
   $('#gauges').innerHTML = GA.map(([k, t, a, b, d]) => `<div class="ga"><span>${t}</span><div class="th"><div class="sc">${[b, (a + b) / 2, a].map(v => `<i>${pl(v, d ? 1 : 0)}</i>`).join('')}</div><div class="tu"><b id="g-${k}"></b></div></div><output id="v-${k}"></output></div>`).join('');
   $('#deng').innerHTML = ENGINES.map(e => `<option value="${e.id}">${e.name}</option>`).join(''); $('#deng').onchange = e => openProject(e.target.value);
   $('#dhw').innerHTML = Object.keys(HW).map(h => `<label>${HN[h]}<select id="hw-${h}">${HW[h].map((t, i) => `<option value="${i}">${t}</option>`).join('')}</select></label>`).join(''); for (const h in HW) $('#hw-' + h).onchange = e => { st.s.hw[h] = +e.target.value; keep(); };
+  try { auto = carView($('#auto')); } catch (e) { console.warn('Widok auta wyłączony:', e.message); } if (!auto) $('#car').hidden = true;
+  for (const b of document.querySelectorAll('[data-look]')) b.onclick = () => auto.look(...b.dataset.look.split(',').map(Number)); $('#grow').onclick = () => { const on = $('#row').classList.toggle('big'); $('#grow').setAttribute('aria-pressed', on); $('#grow').textContent = on ? 'Pomniejsz' : 'Powiększ'; };
   $('#start').onclick = start; $('#stop').onclick = () => { stop = true; }; $('#flashd').onclick = flashDialog; $('#print').onclick = () => { setTab('res'); $('#rephead').textContent = `${st.e.name}, ${st.e.car}. Dane fabryczne: ${st.e.hp} KM, ${st.e.nm} Nm.`; print(); };
   document.querySelectorAll('[data-tab]').forEach(b => { b.onclick = () => setTab(b.dataset.tab); });
   $('#res').onchange = e => { const i = e.target.dataset.show; if (i !== undefined) { e.target.checked ? hide.delete(+i) : hide.add(+i); axes(); } }; $('#res').onclick = e => { const i = e.target.dataset.del; if (i !== undefined && !busy) { runs.splice(+i, 1); hide = new Set([...hide].filter(k => k !== +i).map(k => k > +i ? k - 1 : k)); persist(); axes(); table(); state(); } };
   const c = $('#chart'); c.onpointermove = e => { if (geo && !live) { const x = e.clientX - c.getBoundingClientRect().left; hover = x < geo.L || x > geo.R ? null : 1000 + (x - geo.L) / (geo.R - geo.L) * 3600; cross(); } }; c.onpointerleave = () => { hover = null; cross(); };
   addEventListener('keydown', e => { if ($('#dy').hidden || $('dialog[open]')) return; if (e.key === 'F5' && !e.ctrlKey) { e.preventDefault(); start(); } else if (e.key === 'Escape') stop = true; });
   new ResizeObserver(axes).observe(c); setTab('res');
-  on(w => { if (w === 'project') { runs = st.s.tests.map(calc); hide.clear(); hover = null; $('#deng').value = st.id; for (const h in HW) $('#hw-' + h).value = st.s.hw[h] ?? HW0[h]; $('#dcar').textContent = st.e.car; $('#dfab').textContent = `${st.e.hp} KM, ${st.e.nm} Nm`; axes(); table(); dials(null); say('Gotowe do pomiaru.'); } state(); });
+  on(w => { if (w === 'project') { runs = st.s.tests.map(calc); hide.clear(); hover = null; $('#deng').value = st.id; auto?.car(st.id); for (const h in HW) $('#hw-' + h).value = st.s.hw[h] ?? HW0[h]; $('#dcar').textContent = st.e.car; $('#dfab').textContent = `${st.e.hp} KM, ${st.e.nm} Nm`; axes(); table(); dials(null); say('Gotowe do pomiaru.'); } state(); });
 }

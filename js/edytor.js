@@ -82,30 +82,27 @@ export function openHex(pos = {}) {
 }
 function guide(pos = {}) {
   const was = wins.find(w => w.key === 'help'); if (was) return focus(was);
-  open({ key: 'help', title: 'Pierwsza mapa krok po kroku', x: 60, y: 40, w: 430, h: 400, ...pos, paint() {}, build() { this.body.innerHTML = `<div class="help"><ol>
-  <li>Kliknij <b>Hamownia</b> na dole i zmierz serię. Zakładka Log pokaże, która mapa ogranicza dawkę.</li>
-  <li>Wróć tu i podnieś <b>Limiter momentu</b> oraz <b>Życzenie kierowcy</b> o 20%. Zaznacz całość (Ctrl+A) i użyj „Zmień wartości”.</li>
-  <li>Dodaj powietrza: <b>Doładowanie zadane</b> i <b>SVBL</b>. Potem ostrożnie podnieś <b>Limiter dymu</b>, o kilka procent.</li>
-  <li>W mapie <b>Czas wtrysku</b> zaznacz wiersze od 55 mg w dół tabeli i użyj „Przedłuż trend”, bo seria nie zna większych dawek.</li>
-  <li><b>Zapisz do sterownika</b> i zmierz jeszcze raz.</li>
-  <li>Gdy ciśnienie w cylindrze jest za wysokie, cofnij <b>Początek wtrysku</b> o 1°.</li><li>Do zaliczenia etapu 1 dopracuj limiter dymu i doładowanie około 2000 obr./min.</li></ol><p>Czerwone pola są podniesione względem oryginału, błękitne obniżone.</p></div>`; } });
+  open({ key: 'help', title: 'Obsługa i skróty', x: 60, y: 40, w: 460, h: 420, ...pos, paint() {}, build() { this.body.innerHTML = `<div class="help"><h4>Kolejność pracy</h4><ol><li>Zmierz serię w Hamowni i sprawdź w Logu, co ogranicza dawkę.</li><li>Zmień mapy, zapisz je do sterownika i zmierz jeszcze raz.</li><li>Masz ostrzeżenie o ciśnieniu w cylindrze? Cofnij początek wtrysku. O dymie? Dodaj doładowania albo obniż limiter dymu.</li></ol><h4>Skróty</h4><dl>${[['Przeciąganie, Shift+strzałki', 'zaznacz pola'], ['Ctrl+A', 'zaznacz całą mapę'], ['Liczba i Enter', 'wpisz wartość'], ['+ i −', 'krok w górę i w dół'], ['Z', 'zmień o procent albo wartość'], ['I', 'interpoluj między rogami'], ['T', 'przedłuż trend'], ['Del', 'oryginał w zaznaczeniu'], ['O', 'podgląd oryginału'], ['N', 'następne zmienione pole'], ['Ctrl+Z, Ctrl+Y', 'cofnij, ponów'], ['F9', 'zapisz do sterownika'], ['F8', 'przełącz program'], ['F5', 'start pomiaru w hamowni']].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl><p>Czerwone pola są podniesione względem oryginału, błękitne obniżone. Widok 3D obracasz myszką albo palcem.</p></div>`; } });
 }
 
 // ---------- działania na zaznaczeniu ----------
 const cur = () => { const w = active(); return w && META[w.key] ? w : null; };
 const need = () => { const w = cur(); if (!w) say('Najpierw otwórz mapę z listy po lewej.'); else if (showOri) { say('Oglądasz oryginał. Wróć do projektu klawiszem O.'); return null; } return w; };
 const apply = f => { const w = need(); if (w) edit(w.key, (v, r, c) => w.inSel(r, c) ? f(v, r, c, w) : undefined); };
-const pct = p => apply((v, r, c, w) => w.key === 'boost' || w.key === 'svbl' ? 1000 + (v - 1000) * (1 + p / 100) : v * (1 + p / 100));
+export const pct = p => apply((v, r, c, w) => w.key === 'boost' || w.key === 'svbl' ? 1000 + (v - 1000) * (1 + p / 100) : v * (1 + p / 100));
 const step = s => apply((v, r, c, w) => v + s * (META[w.key].d ? .5 : 10));
 const box = w => [Math.min(w.sel.r0, w.sel.r1), Math.max(w.sel.r0, w.sel.r1), Math.min(w.sel.c0, w.sel.c1), Math.max(w.sel.c0, w.sel.c1)];
 const choose = (r0, c0, r1, c1) => { const w = cur(); if (w) { w.sel = { r0, c0, r1, c1 }; entry = ''; w.paint(); status(); } };
+/** Wartość podpowiadana przez samouczek w oknie „Zmień wartości”. */
+export const suggest = { v: null };
 const A = {
+  tutorial: () => $('#t-tut').click(),
   open: async () => { const [v, f] = await dialog('Otwórz projekt', `<div class="list" role="radiogroup" aria-label="Silnik">${ENGINES.map(e => `<label><input type="radio" name="id" value="${e.id}"${e.id === st.id ? ' checked' : ''}><span>${e.name}</span><span>${e.car}</span><span>${e.hp} KM, ${e.nm} Nm</span></label>`).join('')}</div>`, [['ok', 'Otwórz'], ['', 'Anuluj']], d => d.querySelector(':checked').focus()); if (v === 'ok' && f.id !== st.id) openProject(f.id); },
   import: () => $('#file').click(),
   export: () => { repair(); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([toBytes(st.w)])); a.download = `${st.id}_${pending() ? 'mod' : version().toLowerCase().replace(/ /g, '')}.bin`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5e3); say('Zapisano plik. Suma kontrolna poprawiona.'); },
   stock: () => { setMaps(st.ori); say('Przywrócono oryginał. Cofnij, żeby wrócić do zmian.'); },
   undo: () => { entry = ''; undo(); }, redo: () => { entry = ''; redo(); },
-  change: async () => { const w = need(); if (!w) return; const M = META[w.key], [a, b, c, d] = box(w), n = (b - a + 1) * (d - c + 1); const [v, f] = await dialog('Zmień wartości', `<p>${M.n}, zaznaczone pola: ${n}</p><fieldset><legend>Sposób</legend><label><input type="radio" name="how" value="pct" checked>Zmień o procent</label><label><input type="radio" name="how" value="add">Dodaj [${M.v}]</label><label><input type="radio" name="how" value="set">Ustaw wartość [${M.v}]</label></fieldset><label class="val">Wartość<input name="v" inputmode="text" autocomplete="off" value="10"></label><p class="note">Ciśnienie doładowania liczy procent od nadwyżki ponad 1000 mbar.</p>`, [['ok', 'OK'], ['', 'Anuluj']], x => x.querySelector('[name=v]').select()); const q = parseFloat(String(f.v).replace(',', '.').replace('−', '-')); if (v !== 'ok') return; if (!Number.isFinite(q)) return say('To nie jest liczba. Nic nie zmieniono.'); focus(w); f.how === 'pct' ? pct(q) : apply(x => f.how === 'add' ? x + q : q); },
+  change: async () => { const w = need(); if (!w) return; const M = META[w.key], [a, b, c, d] = box(w), n = (b - a + 1) * (d - c + 1); const [v, f] = await dialog('Zmień wartości', `<p>${M.n}, zaznaczone pola: ${n}</p><fieldset><legend>Sposób</legend><label><input type="radio" name="how" value="pct" checked>Zmień o procent</label><label><input type="radio" name="how" value="add">Dodaj [${M.v}]</label><label><input type="radio" name="how" value="set">Ustaw wartość [${M.v}]</label></fieldset><label class="val">Wartość<input name="v" inputmode="text" autocomplete="off" value="${suggest.v ?? 10}"></label><p class="note">Ciśnienie doładowania liczy procent od nadwyżki ponad 1000 mbar.</p>`, [['ok', 'OK'], ['', 'Anuluj']], x => x.querySelector('[name=v]').select()); const q = parseFloat(String(f.v).replace(',', '.').replace('−', '-')); if (v !== 'ok') return; if (!Number.isFinite(q)) return say('To nie jest liczba. Nic nie zmieniono.'); focus(w); f.how === 'pct' ? pct(q) : apply(x => f.how === 'add' ? x + q : q); },
   m3: () => pct(-3), p3: () => pct(3), less: () => step(-1), more: () => step(1),
   interp: () => { const w = need(); if (!w) return; const t = copy(st.s.maps[w.key]), [a, b, c, d] = box(w); if (a === b && c === d) return say('Zaznacz obszar. Interpolacja prowadzi wartości między jego rogami.'); apply((_, r, x) => { const u = d > c ? (x - c) / (d - c) : 0, q = b > a ? (r - a) / (b - a) : 0; return (t[a][c] * (1 - u) + t[a][d] * u) * (1 - q) + (t[b][c] * (1 - u) + t[b][d] * u) * q; }); },
   trend: () => { const w = need(); if (!w) return; const t = copy(st.s.maps[w.key]), ax = META[w.key].ax, a = box(w)[0]; if (a < 2) return say('Zaznacz wiersze od trzeciego w dół. Wartości powstaną z dwóch wierszy nad zaznaczeniem.'); apply((_, r, c) => t[a - 1][c] + (t[a - 1][c] - t[a - 2][c]) / (ax[a - 1] - ax[a - 2]) * (ax[r] - ax[a - 1])); },
@@ -121,6 +118,7 @@ const A = {
   tasks: () => dialog('Zadania', `<ol class="tasks">${TASKS.map((t, i) => `<li class="${st.s.done.includes(i) ? 'done' : ''}"><b>${t.name}</b> ${t.text}</li>`).join('')}</ol>`, [['', 'Zamknij']]),
   about: () => dialog('O programie', '<p><b>Wtrysk</b>, symulator robienia map do diesli.</p><p>Układ map i zależności są prawdziwe, ale wartości wylicza uproszczony model silnika. Plik .bin otwiera się tylko w tym programie.</p><p>To nie są wsady z prawdziwych sterowników. Nie przenoś tych liczb do samochodu.</p><p><a href="https://github.com/kubabgt/wtrysk" target="_blank" rel="noopener">Kod źródłowy</a></p>', [['', 'Zamknij']]),
 };
+export { A as act };
 export async function flashDialog() {
   const nm = pending() ? `Wersja ${st.s.ver + 1}` : version(); let go = true;
   const p = dialog('Zapis do sterownika', `<p>${st.e.name}, ${nm}</p><div class="prog"><i></i></div><p id="fl" role="status">Kasowanie pamięci…</p>`, [['dyno', 'Do hamowni'], ['', 'Zamknij']], async d => {
@@ -139,7 +137,7 @@ const MENU = [['Projekt', [['open', 'Otwórz projekt…', 'Ctrl+O'], ['import', 
   ['Zaznaczenie', [['all', 'Cała mapa', 'Ctrl+A'], ['row', 'Wiersz'], ['col', 'Kolumna']]],
   ['Szukaj', [['next', 'Następne zmienione pole', 'N'], ['goto', 'Idź do adresu…', 'G']]],
   ['Okno', [['hexw', 'Hexdump'], ['cascade', 'Kaskada'], ['tile', 'Obok siebie'], ['closeall', 'Zamknij wszystkie']]],
-  ['?', [['guide', 'Pierwsza mapa krok po kroku'], ['tasks', 'Zadania'], ['about', 'O programie']]]];
+  ['?', [['tutorial', 'Samouczek'], ['guide', 'Obsługa i skróty'], ['tasks', 'Zadania'], ['about', 'O programie']]]];
 const I = { // ikony 16 × 16
   open: '<path d="M1 13V3h5l1 2h7v2H4z" fill="#ffd75e"/><path d="M1 13l3-6h12l-3 6z" fill="#ffe9a0"/>', import: '<path d="M2 2h8l4 4v8H2z" fill="#fff"/><path d="M8 5v6M5.500 8.500L8 11l2.500-2.500" stroke="#0a7a1c" stroke-width="2"/>', export: '<path d="M2 2h10l2 2v10H2z" fill="#4a68d8"/><path d="M5 2h6v4H5zM4 9h8v5H4z" fill="#fff"/>',
   undo: '<path d="M4 7h6a3 3 0 010 6H7" stroke="#1c3fb8" stroke-width="2"/><path d="M7 3L3 7l4 4z" fill="#1c3fb8"/>', redo: '<path d="M12 7H6a3 3 0 000 6h3" stroke="#1c3fb8" stroke-width="2"/><path d="M9 3l4 4-4 4z" fill="#1c3fb8"/>', change: '<path d="M2 13l1-4 8-7 3 3-8 7z" fill="#ffd75e"/><path d="M2 13l1-3 2 2z" fill="#333"/>',
@@ -167,7 +165,7 @@ function startLayout() {
   const old = recall('okna'); if (small()) { openHex({ view: '2d' }).go(st.lay[0].head); openMap('tl'); return; }
   if (Array.isArray(old) && old.length && old.every(o => ['x', 'y', 'w', 'h'].every(k => Number.isFinite(o[k])))) { for (const { key, z, ...o } of old) if (key === 'hex') openHex(o).go(st.lay[0].head); else if (key === 'help') guide(o); else if (st.s.maps[key]) openMap(key, ['text', '2d', '3d'].includes(o.view) ? o.view : 'text', { ...o, quiet: true }); return; }
   const W = $('#mdi').clientWidth, H = $('#mdi').clientHeight, a = Math.round(H * .5);
-  openHex({ x: 0, y: 0, w: W, h: a }).go(st.lay[0].head); openMap('smoke', '3d', { x: Math.round(W * .6), y: a, w: W - Math.round(W * .6), h: H - a, quiet: true }); openMap('boost', 'text', { x: 0, y: a, w: Math.round(W * .6), h: H - a }); guide({ x: Math.max(0, W - 450), y: 30, h: Math.min(400, H - 40) });
+  openHex({ x: 0, y: 0, w: W, h: a }).go(st.lay[0].head); openMap('smoke', '3d', { x: Math.round(W * .6), y: a, w: W - Math.round(W * .6), h: H - a, quiet: true }); openMap('boost', 'text', { x: 0, y: a, w: Math.round(W * .6), h: H - a });
 }
 
 export function initEditor(toggle) {
