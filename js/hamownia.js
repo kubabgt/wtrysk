@@ -2,7 +2,7 @@
 import { ENGINES } from './silniki.js';
 import { HW, HW0, TASKS, pull } from './model.js';
 import { st, on, tell, keep, pl, clamp, copy, openProject, pending, version } from './stan.js';
-import { measure, summary, KMH } from './pomiar.js';
+import { measure, summary, puff, KMH } from './pomiar.js';
 import { $ } from './okna.js';
 import { flashDialog } from './edytor.js';
 import { carView } from './auto3d.js';
@@ -12,7 +12,7 @@ const BY = { wish: ['Życzenie kierowcy', '#7d8a94'], tl: ['Limiter momentu', '#
 let runs = [], hide = new Set(), tab = 'res', live = null, busy = false, stop = false, hover = null, geo = null, auto = null;
 export const lastTest = () => runs.at(-1);
 /** Co widać na aucie: prędkość kół, drgania, przysiad i dym przy zbyt bogatej dawce. */
-const drive = p => auto?.set(p ? { kmh: p.kmh, rpm: p.rpm, load: clamp((p.boost - 1000) / 1500, 0, 1), smoke: clamp((1.24 - p.lambda) / .2, 0, 1) } : { kmh: 0, rpm: 0, load: 0, smoke: 0 });
+const drive = p => auto?.set(p ? { kmh: p.kmh, rpm: p.rpm, load: clamp((p.boost - 1000) / 1500, 0, 1), smoke: Math.max(p.puff || 0, clamp((1.24 - p.lambda) / .2, 0, 1)) } : { kmh: 0, rpm: 0, load: 0, smoke: 0 });
 const say = (t, bad) => { $('#dmsg').textContent = t; $('#dmsg').classList.toggle('bad', !!bad); };
 const calc = t => { const p = measure(st.e, pull(st.e, t.maps, t.hw)); return { ...t, p, s: summary(p) }; };
 
@@ -65,7 +65,7 @@ export async function start() {
   const mix = (a, b, u) => { const o = {}; for (const k of ['rpm', 'kmh', 'wheel', 'loss', 'nm', 'egt', 'boost', 'lambda']) o[k] = ease(a[k], b[k], u); return o; };
   if (!calm) {
     let t0 = performance.now(); say('Rozpędzanie do czwartego biegu…'); for (let u = 0; u < 1 && !stop;) { u = Math.min(1, (performance.now() - t0) / 1600); const g = Math.min(3, Math.floor(u * 4)), f = u * 4 - g, k = u * 1200 * KMH; run({ rpm: Math.round(g < 3 ? 1300 + f * 1300 : ease(900, 1200, f)), kmh: k, wheel: 6 * u, nm: 40, egt: 120 + 90 * u, boost: 1040, lambda: 3 }); await wait(33); }
-    say('Pełny gaz, pomiar mocy na kołach…'); t0 = performance.now(); let i = 0; const T = P.at(-1).t; while (!stop) { const t = (performance.now() - t0) / 1000; while (i < P.length - 1 && P[i + 1].t <= t) i++; live.p = P.slice(0, i + 1); if (i < P.length - 1) { const m = mix(P[i], P[i + 1], (t - P[i].t) / (P[i + 1].t - P[i].t)); live.p.push(m); run({ ...m, rpm: Math.round(m.rpm) }); } curves(); if (t >= T) break; await wait(33); }
+    say('Pełny gaz, pomiar mocy na kołach…'); t0 = performance.now(); let i = 0; const T = P.at(-1).t; while (!stop) { const t = (performance.now() - t0) / 1000; while (i < P.length - 1 && P[i + 1].t <= t) i++; live.p = P.slice(0, i + 1); if (i < P.length - 1) { const m = mix(P[i], P[i + 1], (t - P[i].t) / (P[i + 1].t - P[i].t)); live.p.push(m); run({ ...m, rpm: Math.round(m.rpm), puff: puff(t, P[0].lambda, test.hw.turbo) }); } curves(); if (t >= T) break; await wait(33); }
     if (!stop) say('Sprzęgło wciśnięte, wybieg: pomiar strat…'); t0 = performance.now(); while (!stop) { const u = Math.min(1, (performance.now() - t0) / 2400), n = Math.round(u * (P.length - 1)), q = P[P.length - 1 - n]; live.coast = P.slice(P.length - 1 - n); run({ rpm: Math.max(850, Math.round(4500 - u * 9000)), kmh: q.kmh, wheel: -q.loss, nm: 0, egt: q.egt * (1 - .5 * u), boost: 1000, lambda: 3 }); curves(); if (u >= 1) break; await wait(33); }
   }
   live = null; busy = false; drive(null); if (stop) { say('Pomiar przerwany, wynik nie został zapisany.'); axes(); table(); state(); return; }

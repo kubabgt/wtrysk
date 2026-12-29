@@ -4,7 +4,7 @@ import { ENGINES } from '../js/silniki.js';
 import { stock, pull } from '../js/model.js';
 import { image, toBytes, idOf, readMaps, sumOk, WORDS } from '../js/mapy.js';
 import { equal } from '../js/stan.js';
-import { measure, summary, loss } from '../js/pomiar.js';
+import { measure, summary, loss, puff } from '../js/pomiar.js';
 const all = ENGINES.map(d => ({ d, ...stock(d) }));
 test('wsad po zapisie i odczycie ma te same mapy, a mapy nie nachodzą na siebie', () => {
   for (const { d, maps } of all) {
@@ -19,4 +19,8 @@ test('hamownia: moc na kołach plus straty daje moc silnika, mocniejszy silnik r
     const p = pull(e, maps), m = measure(e, p), s = summary(m); for (const q of m) assert.ok(Math.abs(q.wheel + q.loss - q.hp) < 1e-9 || q.wheel === 0); assert.ok(s.time > 5.5 && s.time < 7.5, `${e.id} ${s.time}`);
     assert.ok(loss(e, 4000) / e.hp > .08 && loss(e, 4000) / e.hp < .25, `${e.id} ${loss(e, 4000)}`); assert.ok(summary(measure(e, p.map(q => ({ ...q, nm: q.nm * 1.2, hp: q.hp * 1.2 })))).time < s.time);
   }
+});
+test('puff po wciśnięciu gazu jest krótki, a większa turbina i bogatsza dawka go wzmacniają', () => {
+  const sum = (l, h) => { let s = 0; for (let t = 0; t < 3; t += .01) { const v = puff(t, l, h); assert.ok(v >= 0 && v <= 1); s += v; } return s; };
+  assert.equal(puff(0, 1.44), 0); assert.ok(puff(.2, 1.44) > .2); assert.equal(puff(1, 1.44), 0); assert.ok(sum(1.44, 2) > sum(1.44, 0)); assert.ok(sum(1.25, 0) > sum(1.44, 0));
 });
